@@ -159,6 +159,7 @@ To prevent the system from suspending when the lid is closed, create:
 HandleLidSwitch=ignore
 HandleLidSwitchExternalPower=ignore
 HandleLidSwitchDocked=ignore
+LidSwitchIgnoreInhibited=yes
 ```
 
 Reboot to apply the configuration:
