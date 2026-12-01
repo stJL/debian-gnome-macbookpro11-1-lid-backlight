@@ -161,6 +161,7 @@ sudo systemctl restart acpid
 HandleLidSwitch=ignore
 HandleLidSwitchExternalPower=ignore
 HandleLidSwitchDocked=ignore
+LidSwitchIgnoreInhibited=yes
 ```
 
 重新啟動系統以套用設定：
