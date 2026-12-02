@@ -148,7 +148,16 @@ sudo install -m 644 lid-backlight.acpi /etc/acpi/events/lid-backlight
 sudo systemctl restart acpid
 ```
 
-### 5. 設定 systemd-logind 忽略闔蓋事件
+### 5. 安裝開機盒蓋狀態檢查服務（建議安裝）
+由於 `acpid` 僅會在盒蓋狀態「發生變化」的瞬間觸發，若在盒蓋狀態下直接重新開機，系統重新初始化顯示器後背光會保持亮起。安裝此 systemd 服務可讓系統在每次開機完成時主動檢查一次蓋子狀態並關閉背光：
+
+```bash
+sudo install -m 644 lid-backlight-boot.service /etc/systemd/system/lid-backlight-boot.service
+sudo systemctl daemon-reload
+sudo systemctl enable lid-backlight-boot.service
+```
+
+### 6. 設定 systemd-logind 忽略闔蓋事件
 
 如果希望闔上螢幕時系統仍然繼續運作，需要建立：
 
@@ -223,9 +232,12 @@ sudo cat /run/lid-backlight-debug.log
 
 ## 解除安裝
 
-移除 ACPID 事件規則及控制腳本：
+移除開機檢查服務、ACPID 事件規則與腳本：
 
 ```bash
+sudo systemctl disable --now lid-backlight-boot.service
+sudo rm -f /etc/systemd/system/lid-backlight-boot.service
+sudo systemctl daemon-reload
 sudo rm -f /etc/acpi/events/lid-backlight
 sudo rm -f /etc/acpi/lid-backlight.sh
 sudo systemctl restart acpid
