@@ -238,6 +238,53 @@ sudo rm -f /etc/systemd/logind.conf.d/ignore-lid.conf
 sudo reboot
 ```
 
+## 選用設定：啟用系統級 GNOME 遠端桌面（RDP）
+
+在 Debian 13（GNOME 46 以上）中，預設的**桌面共享（Desktop Sharing，使用者層級）**會將連線密碼儲存在使用者的 GNOME 鑰匙圈（Keyring）中。若開啟了**自動登入**重開機，或在盒蓋狀態下重新啟動，鑰匙圈會處於未解鎖狀態，導致 RDP 連線因讀取不到密碼而失敗（日誌報錯 `Credentials are not set`）。
+
+為了確保重開機或盒蓋狀態下都能穩定連入，建議改用獨立的**系統級遠端登入（Remote Login）**服務。
+
+### 1. 關閉系統「自動登入」
+關閉自動登入可讓系統停留在登入畫面，透過 RDP 輸入密碼登入時即可同步解鎖鑰匙圈：
+* **圖形介面：** 前往 **設定 (Settings)** > **系統 (System)** > **使用者 (Users)**，關閉 **自動登入 (Automatic Login)**。
+* **終端機：** 編輯 `/etc/gdm3/daemon.conf`，確認設定為 `AutomaticLoginEnable = false`。
+
+### 2. 使用 OpenSSL 生成自簽 TLS 憑證
+無需額外安裝套件，直接使用 Debian 內建的 `openssl` 建立有效期 10 年的憑證，並將檔案擁有權交給 `gnome-remote-desktop` 系統帳號：
+
+```bash
+sudo mkdir -p /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop
+sudo openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
+  -subj "/C=TW/ST=None/L=None/O=GNOME/CN=debian" \
+  -keyout /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key \
+  -out /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
+sudo chown -R gnome-remote-desktop:gnome-remote-desktop /var/lib/gnome-remote-desktop/.local
+```
+
+### 3. 設定連線帳密並切換系統級服務
+綁定憑證路徑與自訂的遠端連線帳密（請將 `<username>` 與 `<password>` 替換成你想設定的帳號密碼），接著停用舊的使用者級共享（避免搶佔 `3389` 埠號）並啟動系統級服務：
+
+```bash
+sudo grdctl --system rdp set-tls-cert /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
+sudo grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key
+sudo grdctl --system rdp set-credentials "<username>" "<password>"
+
+grdctl rdp disable
+systemctl --user disable --now gnome-remote-desktop.service
+sudo grdctl --system rdp enable
+sudo systemctl enable --now gnome-remote-desktop.service
+```
+
+### 4. 重新開機並連線測試
+執行重開機以套用所有設定：
+
+```bash
+sudo reboot
+```
+
+重開機完成後（即使筆電處於盒蓋狀態），使用 RDP 客戶端連線並輸入步驟 3 設定的帳號密碼，即可看到 Debian 登入畫面，接著輸入你的 Linux 系統密碼即可順利進入桌面。
+
+
 ## 限制與注意事項
 
 - 本專案已在 MacBookPro11,1、Debian 13 與 GNOME 環境中測試。
