@@ -236,6 +236,53 @@ sudo rm -f /etc/systemd/logind.conf.d/ignore-lid.conf
 sudo reboot
 ```
 
+## Optional: Configuring System-Level GNOME Remote Desktop (RDP)
+
+In Debian 13 (GNOME 46+), the default **Desktop Sharing** (user-level) service stores credentials inside the user's GNOME Keyring. If the system reboots with **Automatic Login** enabled, or wakes up with the lid closed, the keyring remains locked and RDP connections will fail with `Credentials are not set`.
+
+To ensure reliable RDP access after reboots or while the lid is closed, configure the system-level **Remote Login** service instead.
+
+### 1. Disable Automatic Login
+Disable Automatic Login so that logging in via RDP unlocks the user keyring normally:
+* **GUI:** Go to **Settings** > **System** > **Users** and turn off **Automatic Login**.
+* **CLI:** Edit `/etc/gdm3/daemon.conf` and ensure `AutomaticLoginEnable = false`.
+
+### 2. Generate a Self-Signed TLS Certificate
+Use Debian's built-in `openssl` utility to create a 10-year self-signed certificate and assign ownership to the `gnome-remote-desktop` system user:
+
+```bash
+sudo mkdir -p /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop
+sudo openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
+  -subj "/C=TW/ST=None/L=None/O=GNOME/CN=debian" \
+  -keyout /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key \
+  -out /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
+sudo chown -R gnome-remote-desktop:gnome-remote-desktop /var/lib/gnome-remote-desktop/.local
+```
+
+### 3. Configure Credentials and Switch Services
+Set the TLS certificate paths and RDP credentials (replace `<username>` and `<password>` with your desired values), disable the user-level sharing service to avoid port `3389` conflicts, and enable the system-level service:
+
+```bash
+sudo grdctl --system rdp set-tls-cert /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
+sudo grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key
+sudo grdctl --system rdp set-credentials "<username>" "<password>"
+
+grdctl rdp disable
+systemctl --user disable --now gnome-remote-desktop.service
+sudo grdctl --system rdp enable
+sudo systemctl enable --now gnome-remote-desktop.service
+```
+
+### 4. Reboot and Connect
+Reboot the laptop to apply all changes:
+
+```bash
+sudo reboot
+```
+
+Once rebooted (even with the lid closed), connect using any RDP client with the credentials configured in Step 3. You will be greeted by the Debian login screen where you can enter your Linux user password to start your desktop session.
+
+
 ## Limitations and Notes
 
 - This project was tested on a MacBookPro11,1 running Debian 13 with GNOME.
