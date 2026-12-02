@@ -147,8 +147,15 @@ Restart ACPID:
 ```bash
 sudo systemctl restart acpid
 ```
+### 5. Install the boot-time lid check service (Recommended)
+Since `acpid` only reacts to lid state changes (edge-triggered), rebooting the laptop while the lid is already closed will leave the backlight on. Install this systemd service to check the lid state once on boot:
 
-### 5. Configure systemd-logind to ignore lid closure
+```bash
+sudo install -m 644 lid-backlight-boot.service /etc/systemd/system/lid-backlight-boot.service
+sudo systemctl daemon-reload
+sudo systemctl enable lid-backlight-boot.service
+```
+### 6. Configure systemd-logind to ignore lid closure
 
 To prevent the system from suspending when the lid is closed, create:
 
@@ -221,9 +228,12 @@ The log is stored in `/run`, so it will not persist across reboots.
 
 ## Uninstallation
 
-Remove the ACPID event rule and script:
+Remove the boot check service, ACPID event rule, and script:
 
 ```bash
+sudo systemctl disable --now lid-backlight-boot.service
+sudo rm -f /etc/systemd/system/lid-backlight-boot.service
+sudo systemctl daemon-reload
 sudo rm -f /etc/acpi/events/lid-backlight
 sudo rm -f /etc/acpi/lid-backlight.sh
 sudo systemctl restart acpid
