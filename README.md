@@ -16,6 +16,7 @@ The goal is to make an older MacBook practical as a headless or closed-lid Linux
 - Use a short delay when opening the lid to reduce unwanted changes caused by transient lid-state events.
 - Keep Linux running with the appropriate `systemd-logind` configuration.
 - Record diagnostic messages for troubleshooting.
+- Automatically check the lid state on boot so closed-lid reboots also turn off the backlight.
 
 ## Tested Environment
 
