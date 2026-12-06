@@ -17,6 +17,7 @@ The goal is to make an older MacBook practical as a headless or closed-lid Linux
 - Keep Linux running with the appropriate `systemd-logind` configuration.
 - Record diagnostic messages for troubleshooting.
 - Automatically check the lid state on boot so closed-lid reboots also turn off the backlight.
+- Support running both GNOME Remote Desktop modes side by side on separate ports (**3389** for Remote Login and **3390** for Desktop Sharing).
 
 ## Tested Environment
 
@@ -29,7 +30,7 @@ The goal is to make an older MacBook practical as a headless or closed-lid Linux
 | Backlight interface | `/sys/class/backlight/acpi_video0` |
 | Lid state interface | `/proc/acpi/button/lid/*/state` |
 | Event handler | ACPID |
-| Remote access | GNOME Remote Desktop (RDP) |
+| Remote access | GNOME Remote Desktop (RDP on ports 3389 & 3390) |
 
 This project was developed and tested on the hardware and software listed above.
 
@@ -127,7 +128,7 @@ state: closed
 Clone this repository:
 
 ```bash
-git clone https://github.com/stJL/debian-gnome-macbookpro11-1-lid-backlight.git
+git clone [https://github.com/stJL/debian-gnome-macbookpro11-1-lid-backlight.git](https://github.com/stJL/debian-gnome-macbookpro11-1-lid-backlight.git)
 cd debian-gnome-macbookpro11-1-lid-backlight
 ```
 
@@ -148,7 +149,9 @@ Restart ACPID:
 ```bash
 sudo systemctl restart acpid
 ```
+
 ### 5. Install the boot-time lid check service (Recommended)
+
 Since `acpid` only reacts to lid state changes (edge-triggered), rebooting the laptop while the lid is already closed will leave the backlight on. Install this systemd service to check the lid state once on boot:
 
 ```bash
@@ -156,6 +159,7 @@ sudo install -m 644 lid-backlight-boot.service /etc/systemd/system/lid-backlight
 sudo systemctl daemon-reload
 sudo systemctl enable lid-backlight-boot.service
 ```
+
 ### 6. Configure systemd-logind to ignore lid closure
 
 To prevent the system from suspending when the lid is closed, create:
@@ -246,20 +250,22 @@ If you also want to restore the default lid-suspend behavior, remove the logind 
 sudo rm -f /etc/systemd/logind.conf.d/ignore-lid.conf
 sudo reboot
 ```
+## Optional: Running GNOME Remote Desktop in Dual Mode (3389 & 3390)
 
-## Optional: Configuring System-Level GNOME Remote Desktop (RDP)
+GNOME Remote Desktop on Debian 13 can run both modes concurrently on separate ports instead of treating them as mutually exclusive:
 
-In Debian 13 (GNOME 46+), the default **Desktop Sharing** (user-level) service stores credentials inside the user's GNOME Keyring. If the system reboots with **Automatic Login** enabled, or wakes up with the lid closed, the keyring remains locked and RDP connections will fail with `Credentials are not set`.
+- **Port `3389` (Remote Login — System-level):** Connects through GDM and starts a separate session. Works even when the user is not logged in locally or after a reboot with the lid closed.
+- **Port `3390` (Desktop Sharing — User-level):** Controls the currently logged-in GNOME desktop session directly. Disconnecting the RDP client does not terminate the local session.
 
-To ensure reliable RDP access after reboots or while the lid is closed, configure the system-level **Remote Login** service instead.
+### Keyring, Automatic Login, and Certificate Notes
 
-### 1. Disable Automatic Login
-Disable Automatic Login so that logging in via RDP unlocks the user keyring normally:
-* **GUI:** Go to **Settings** > **System** > **Users** and turn off **Automatic Login**.
-* **CLI:** Edit `/etc/gdm3/daemon.conf` and ensure `AutomaticLoginEnable = false`.
+- **Coexistence vs. Keyring/Login behavior:** Having both `3389` and `3390` enabled is supported; do not treat GNOME Keyring or login-state quirks as an inability for the two modes to coexist.
+- **GNOME Keyring & Automatic Login:** User-level Desktop Sharing (`3390`) relies on the user's GNOME Keyring to store and unlock credentials/settings. If Automatic Login is enabled and the keyring has not been unlocked yet, user-level session access or stored secrets may require unlocking or manual sign-in. Disabling Automatic Login or unlocking the keyring avoids those prompts when using `3390`.
+- **Certificates & Credentials:** System-level Remote Login (`3389`) uses system-managed TLS certificates and credentials under `gnome-remote-desktop` (`grdctl --system`), whereas user-level Desktop Sharing (`3390`) uses the user's session configuration and keyring. Keep their credentials and certificates separate as configured below.
 
-### 2. Generate a Self-Signed TLS Certificate
-Use Debian's built-in `openssl` utility to create a 10-year self-signed certificate and assign ownership to the `gnome-remote-desktop` system user:
+### 1. Keep or Configure System-Level Remote Login (Port 3389)
+
+If you already have port `3389` working, keep your existing configuration intact. To set it up from scratch, generate a self-signed TLS certificate owned by `gnome-remote-desktop`:
 
 ```bash
 sudo mkdir -p /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop
@@ -270,29 +276,35 @@ sudo openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
 sudo chown -R gnome-remote-desktop:gnome-remote-desktop /var/lib/gnome-remote-desktop/.local
 ```
 
-### 3. Configure Credentials and Switch Services
-Set the TLS certificate paths and RDP credentials (replace `<username>` and `<password>` with your desired values), disable the user-level sharing service to avoid port `3389` conflicts, and enable the system-level service:
+Configure TLS paths, credentials (replace `<username>` and `<password>`), and enable the system-level service:
 
 ```bash
 sudo grdctl --system rdp set-tls-cert /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
 sudo grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key
 sudo grdctl --system rdp set-credentials "<username>" "<password>"
-
-grdctl rdp disable
-systemctl --user disable --now gnome-remote-desktop.service
 sudo grdctl --system rdp enable
 sudo systemctl enable --now gnome-remote-desktop.service
 ```
 
-### 4. Reboot and Connect
-Reboot the laptop to apply all changes:
+### 2. Enable and Use User-Level Desktop Sharing (Port 3390)
+
+With port `3389` used by system-level Remote Login, configure user-level Desktop Sharing on port `3390` so you can interact with the active GNOME session directly:
+
+1. Ensure the user is logged into the GNOME desktop session (and the GNOME Keyring is unlocked).
+2. Enable RDP in the user-level `grdctl` configuration, set the port to `3390`, and configure credentials if prompted:
 
 ```bash
-sudo reboot
+grdctl rdp set-port 3390
+grdctl rdp enable
+systemctl --user enable --now gnome-remote-desktop.service
 ```
 
-Once rebooted (even with the lid closed), connect using any RDP client with the credentials configured in Step 3. You will be greeted by the Debian login screen where you can enter your Linux user password to start your desktop session.
+*(You can also enable and configure **Desktop Sharing** via GNOME **Settings** > **System** > **Remote Desktop** while logged into the session, and verify/adjust port `3390` via `grdctl rdp` if needed.)*
 
+### 3. Connect and Verify Both Modes
+
+- Connect to `<host>:3389` to log in via GDM and open a session.
+- Connect to `<host>:3390` to view and control the already logged-in GNOME session; closing or disconnecting the RDP client leaves the local session running.
 
 ## Limitations and Notes
 
