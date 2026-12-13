@@ -13,6 +13,15 @@ Its goals are to:
 
 The project is hardware-specific. The documented configuration has been tested on MacBookPro11,1. Do not assume other MacBook models, kernels, desktop environments, or distributions behave identically.
 
+## Cross-Distribution Adaptation
+Treat this repository as a reference implementation, not a universal installation recipe.
+
+When working on other Linux distributions or hardware, understand the intended behavior and investigate the target environment before adapting the solution.
+
+Reuse the underlying design principles, not blindly copied paths, commands, or configuration values.
+
+The agent should independently identify distribution-specific differences and develop an appropriate solution while preserving the project's core objectives.
+
 ## Read Before Making Changes
 
 Inspect the relevant existing files before proposing or making changes:
