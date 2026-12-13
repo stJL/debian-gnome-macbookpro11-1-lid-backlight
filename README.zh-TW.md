@@ -183,6 +183,65 @@ sudo reboot
 
 **注意：** 這項設定只負責避免 systemd-logind 因為闔蓋而讓系統進入休眠，並不會自行關閉螢幕背光。背光控制由 ACPID 腳本另外處理。
 
+### 7. 避免 Mutter 因闔蓋而停用遠端桌面（UPower）
+
+即使已設定 `systemd-logind` 忽略闔蓋，UPower 仍可能將「盒蓋已關閉」的狀態通知 GNOME Mutter。
+
+Mutter 因而可能拒絕啟用內建面板，並出現類似以下錯誤：
+
+```text
+Refusing to activate a closed laptop panel
+```
+
+這可能導致使用者層級的桌面共享（RDP `3390`）在闔蓋時中斷或無法連線，即使 RDP 服務本身仍在正常監聽。
+
+在本專案測試的 MacBookPro11,1 上，將 UPower 設定為忽略闔蓋事件即可解決此問題，同時保留 UPower 服務運作。
+
+**1. 備份原始設定**
+
+```bash
+sudo cp -a /etc/UPower/UPower.conf /etc/UPower/UPower.conf.before-ignorelid
+```
+
+**2. 編輯 UPower 設定**
+
+```bash
+sudoedit /etc/UPower/UPower.conf
+```
+
+在 `[UPower]` 區段設定：
+
+```ini
+IgnoreLid=true
+```
+
+**3. 重新啟動 UPower**
+
+```bash
+sudo systemctl unmask --runtime upower.service
+sudo systemctl restart upower.service
+systemctl is-active upower.service
+```
+
+確認服務回報 `active`。
+
+**4. 重新登入 GNOME**
+
+登出目前的 GNOME 工作階段，再重新登入，讓 Mutter 重新取得更新後的闔蓋狀態。
+
+接著合上螢幕，測試 RDP `3390` 是否仍能正常連線及操作桌面。
+
+**重要說明：**
+
+- `IgnoreLid=true` 只讓 UPower 忽略闔蓋事件，不會停用 UPower 服務。
+- 原本的 ACPID 闔蓋事件及背光控制腳本仍然正常運作。
+- `systemd-logind` 的忽略闔蓋設定仍須保留。
+- 此方法已在本專案的 MacBookPro11,1、Debian 13、GNOME 48 環境中實際測試成功。
+
+**還原設定**
+
+若要恢復原本行為，可將 `IgnoreLid=true` 改回 `IgnoreLid=false`，或還原先前備份，再重新啟動 UPower 並重新登入 GNOME。
+
 ## 測試方式
 
 完成安裝後：
