@@ -182,6 +182,65 @@ sudo reboot
 
 **Important:** This configuration prevents systemd-logind from suspending the system due to lid closure. It does not turn off the display backlight by itself. The ACPID script handles that separately.
 
+### 7. Prevent Mutter from Disabling Remote Desktop When the Lid Is Closed (UPower)
+
+Even when `systemd-logind` is configured to ignore lid closure, UPower may still report the closed-lid state to GNOME Mutter.
+
+Mutter may then refuse to activate the built-in display panel, producing an error similar to:
+
+```text
+Refusing to activate a closed laptop panel
+```
+
+This can cause user-level Desktop Sharing (RDP `3390`) to disconnect or become unavailable when the lid is closed, even though the RDP service is still listening.
+
+On the MacBookPro11,1 tested in this project, setting UPower to ignore lid events resolved this issue while keeping the UPower service running.
+
+**1. Back up the original configuration**
+
+```bash
+sudo cp -a /etc/UPower/UPower.conf /etc/UPower/UPower.conf.before-ignorelid
+```
+
+**2. Edit the UPower configuration**
+
+```bash
+sudoedit /etc/UPower/UPower.conf
+```
+
+Under the `[UPower]` section, set:
+
+```ini
+IgnoreLid=true
+```
+
+**3. Restart UPower**
+
+```bash
+sudo systemctl unmask --runtime upower.service
+sudo systemctl restart upower.service
+systemctl is-active upower.service
+```
+
+Confirm that the service reports `active`.
+
+**4. Log out and back into GNOME**
+
+Log out of the current GNOME session and log back in so Mutter picks up the updated lid state.
+
+Then close the lid and test whether RDP `3390` can still connect to and control the desktop.
+
+**Important notes:**
+
+- `IgnoreLid=true` tells UPower to ignore lid events; it does not disable the UPower service.
+- The existing ACPID lid event handler and backlight control script continue to work.
+- Keep the existing `systemd-logind` lid-ignore configuration.
+- This solution has been successfully tested on the project's MacBookPro11,1 running Debian 13 and GNOME 48.
+
+**Reverting the configuration**
+
+To restore the original behavior, change `IgnoreLid=true` back to `IgnoreLid=false`, or restore the backup. Restart UPower and log out and back into GNOME afterward.
+
 ## Testing
 
 After installation:
