@@ -311,19 +311,22 @@ sudo rm -f /etc/systemd/logind.conf.d/ignore-lid.conf
 sudo reboot
 ```
 
-## 選用設定：啟用系統級 GNOME 遠端桌面（RDP）
+## 選用設定：同時啟用 GNOME 遠端桌面的兩種模式（3389 與 3390）
 
-在 Debian 13（GNOME 46 以上）中，預設的**桌面共享（Desktop Sharing，使用者層級）**會將連線密碼儲存在使用者的 GNOME 鑰匙圈（Keyring）中。若開啟了**自動登入**重開機，或在盒蓋狀態下重新啟動，鑰匙圈會處於未解鎖狀態，導致 RDP 連線因讀取不到密碼而失敗（日誌報錯 `Credentials are not set`）。
+Debian 13 的 GNOME Remote Desktop 可以同時啟用兩種遠端桌面模式，並使用不同的連接埠，不必將它們視為互斥功能：
 
-為了確保重開機或盒蓋狀態下都能穩定連入，建議改用獨立的**系統級遠端登入（Remote Login）**服務。
+- **連接埠 `3389`（Remote Login，系統層級）：** 透過 GDM 啟動獨立的桌面工作階段。即使使用者尚未在本機登入，也可透過此模式連線。
+- **連接埠 `3390`（Desktop Sharing，使用者層級）：** 直接查看及操作目前已登入的 GNOME 桌面工作階段。中斷 RDP 客戶端連線不會終止本機的桌面工作階段。
 
-### 1. 關閉系統「自動登入」
-關閉自動登入可讓系統停留在登入畫面，透過 RDP 輸入密碼登入時即可同步解鎖鑰匙圈：
-* **圖形介面：** 前往 **設定 (Settings)** > **系統 (System)** > **使用者 (Users)**，關閉 **自動登入 (Automatic Login)**。
-* **終端機：** 編輯 `/etc/gdm3/daemon.conf`，確認設定為 `AutomaticLoginEnable = false`。
+### GNOME 鑰匙圈、自動登入與憑證注意事項
 
-### 2. 使用 OpenSSL 生成自簽 TLS 憑證
-無需額外安裝套件，直接使用 Debian 內建的 `openssl` 建立有效期 10 年的憑證，並將檔案擁有權交給 `gnome-remote-desktop` 系統帳號：
+- **兩種模式可以並存：** 同時啟用 `3389` 與 `3390` 是可行的；GNOME 鑰匙圈或登入狀態造成的問題，不代表兩種模式無法共存。
+- **GNOME 鑰匙圈與自動登入：** 使用者層級的桌面共享（`3390`）會使用使用者的 GNOME 鑰匙圈儲存及解鎖憑證與設定。若啟用了自動登入，而鑰匙圈尚未解鎖，可能需要手動解鎖或登入。停用自動登入，或先解鎖鑰匙圈，可避免這類提示。
+- **憑證與帳密：** 系統層級的遠端登入（`3389`）使用系統管理的 TLS 憑證與帳密（透過 `grdctl --system` 設定）；使用者層級的桌面共享（`3390`）則使用使用者工作階段的設定及 GNOME 鑰匙圈。請分別管理兩者的憑證與帳密。
+
+### 1. 保留或設定系統層級遠端登入（連接埠 3389）
+
+如果你的 `3389` 已經可以正常使用，請保留現有設定，不必重新設定。若要從頭設定，請建立由 `gnome-remote-desktop` 帳號持有的自簽 TLS 憑證：
 
 ```bash
 sudo mkdir -p /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop
@@ -334,28 +337,35 @@ sudo openssl req -new -newkey rsa:4096 -days 3650 -nodes -x509 \
 sudo chown -R gnome-remote-desktop:gnome-remote-desktop /var/lib/gnome-remote-desktop/.local
 ```
 
-### 3. 設定連線帳密並切換系統級服務
-綁定憑證路徑與自訂的遠端連線帳密（請將 `<username>` 與 `<password>` 替換成你想設定的帳號密碼），接著停用舊的使用者級共享（避免搶佔 `3389` 埠號）並啟動系統級服務：
+設定 TLS 憑證路徑、連線帳密（請替換 `<username>` 與 `<password>`），並啟用系統層級服務：
 
 ```bash
 sudo grdctl --system rdp set-tls-cert /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.crt
 sudo grdctl --system rdp set-tls-key /var/lib/gnome-remote-desktop/.local/share/gnome-remote-desktop/rdp-tls.key
 sudo grdctl --system rdp set-credentials "<username>" "<password>"
-
-grdctl rdp disable
-systemctl --user disable --now gnome-remote-desktop.service
 sudo grdctl --system rdp enable
 sudo systemctl enable --now gnome-remote-desktop.service
 ```
 
-### 4. 重新開機並連線測試
-執行重開機以套用所有設定：
+### 2. 啟用使用者層級桌面共享（連接埠 3390）
+
+當系統層級的遠端登入使用 `3389` 時，可將使用者層級的桌面共享設定在 `3390`，以便直接操作目前已登入的 GNOME 工作階段：
+
+1. 確認使用者已登入 GNOME 桌面，且 GNOME 鑰匙圈已解鎖。
+2. 在使用者層級的 `grdctl` 設定中啟用 RDP，指定連接埠為 `3390`，並在需要時設定連線帳密：
 
 ```bash
-sudo reboot
+grdctl rdp set-port 3390
+grdctl rdp enable
+systemctl --user enable --now gnome-remote-desktop.service
 ```
 
-重開機完成後（即使筆電處於盒蓋狀態），使用 RDP 客戶端連線並輸入步驟 3 設定的帳號密碼，即可看到 Debian 登入畫面，接著輸入你的 Linux 系統密碼即可順利進入桌面。
+（也可以在已登入 GNOME 的情況下，透過 **設定（Settings）** > **系統（System）** > **遠端桌面（Remote Desktop）** 啟用及設定 **桌面共享（Desktop Sharing）**。）
+
+### 3. 連線並確認兩種模式
+
+- 連線至 `<主機位址>:3389`，透過 GDM 登入並開啟新的工作階段。
+- 連線至 `<主機位址>:3390`，查看及操作目前已登入的 GNOME 工作階段；關閉或中斷 RDP 客戶端不會讓本機工作階段結束。
 
 
 ## 限制與注意事項
